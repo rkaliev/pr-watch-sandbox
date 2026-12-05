@@ -1,3 +1,3 @@
 export function refundAmount(input) {
-  return Math.round(Number(input) * 100);
+  return parseFloat(input);
 }
