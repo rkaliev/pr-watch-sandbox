@@ -1,0 +1,32 @@
+name: ai-review
+on: pull_request
+permissions:
+  contents: read
+  pull-requests: write
+  statuses: write
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Review the head like an external AI reviewer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$REPO/statuses/$SHA" -f state=pending -f context=ai-review -f description="reviewing" > /dev/null
+          sleep 20
+          src=$(gh api "repos/$REPO/contents/src/refund.js?ref=$SHA" --jq .content | base64 -d)
+          line=$(printf '%s\n' "$src" | grep -n parseFloat | head -1 | cut -d: -f1 || true)
+          if [ -n "$line" ]; then
+            gh api "repos/$REPO/pulls/$PR/reviews" -f event=COMMENT -f commit_id="$SHA" \
+              -f body="ai-review: 1 finding. 1. The refund amount is parsed as a float." \
+              -f "comments[][path]=src/refund.js" -F "comments[][line]=$line" \
+              -f "comments[][body]=Refund amount is a float; use integer cents." > /dev/null
+            gh api "repos/$REPO/statuses/$SHA" -f state=failure -f context=ai-review -f description="1 finding" > /dev/null
+          else
+            gh api "repos/$REPO/statuses/$SHA" -f state=success -f context=ai-review -f description="no findings" > /dev/null
+          fi
